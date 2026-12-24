@@ -1,6 +1,6 @@
-# First weeks as Head of QA/RA: what do the old records say?
+# Quality and MDR vigilance dashboard: a small example with synthetic data
 
-You join a small medical device company. Nobody has looked at three years of quality records as a whole. This dashboard shows where to start, first inside the company and then under the MDR.
+You join a small medical device company and want to see its quality records as a whole. This dashboard shows where to start: first inside the company, then under the MDR.
 
 **All data are synthetic.** The company, product (a sterile single-use tubing set), suppliers and records are invented. The patterns were planted on purpose. This is a portfolio exercise, not validated software and not regulatory advice.
 
