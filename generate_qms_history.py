@@ -1,4 +1,4 @@
-"""Three years of invented quality records for an invented maker of sterile single-use tubing sets.
+"""Three years of invented quality records for an invented maker of a sterile single-use device.
 Run: python generate_qms_history.py  ->  qms_history_data.xlsx
 """
 import numpy as np, pandas as pd
@@ -9,40 +9,41 @@ from openpyxl.utils import get_column_letter as L
 rng = np.random.default_rng(7)
 END = pd.Timestamp("2026-09-30")                       # last day of the records
 months = pd.period_range("2023-10", "2026-09", freq="M")
-CHANGE = pd.Period("2026-01")                          # second connector supplier starts
+CHANGE = pd.Period("2026-01")                          # second pouch supplier starts
 
-# --- sales by month and connector supplier ---------------------------------------------------
+# --- sales by month and pouch supplier ---------------------------------------------------
 rows = []
 for i, m in enumerate(months):
     u = int(8000 * (1 + .018 * i) + rng.normal(0, 200))
     share_b = .5 if m >= CHANGE else 0
     rows += [[m, "Supplier A", int(u * (1 - share_b))]] + ([[m, "Supplier B", int(u * share_b)]] if share_b else [])
-sales = pd.DataFrame(rows, columns=["month", "connector_supplier", "units_sold"])
+sales = pd.DataFrame(rows, columns=["month", "pouch_supplier", "units_sold"])
 
 # --- complaints: overall rate stays level, but its make-up changes ----------------------------
 c = []
 for r in sales.itertuples():
     i = months.get_loc(r.month)
-    rate = {"Connector leak": 1.5 if r.connector_supplier == "Supplier B" else .45,
-            "Packaging damage": 1.15 - .024 * i, "Kinked tubing": .40, "Label error": .20}
+    rate = {"Weak pouch seal": .90 if r.pouch_supplier == "Supplier B" else .45,
+            "Damaged outer box": 1.15 - .024 * i, "Broken part": .40, "Label error": .20}
     for cat, k in rate.items():
         for _ in range(rng.poisson(k * r.units_sold / 1000)):
-            c.append([r.month.to_timestamp() + pd.Timedelta(days=int(rng.integers(0, r.month.days_in_month))), cat, r.connector_supplier])
-comp = pd.DataFrame(c, columns=["aware_date", "category", "connector_supplier"]).sort_values("aware_date", kind="stable").reset_index(drop=True)
+            c.append([r.month.to_timestamp() + pd.Timedelta(days=int(rng.integers(0, r.month.days_in_month))), cat, r.pouch_supplier])
+comp = pd.DataFrame(c, columns=["aware_date", "category", "pouch_supplier"]).sort_values("aware_date", kind="stable").reset_index(drop=True)
 comp.insert(0, "complaint_id", [f"C-{i:04d}" for i in range(1, len(comp) + 1)])
 
 # --- CAPA: nearly all close on time, but many "retraining" ones come back ---------------------
+rc = np.random.default_rng(5)                          # own seed, so CAPAs do not depend on the complaints
 capa = []
-P = {"Retraining": .62, "Procedure change": .25, "Process or design change": .08}
+P = {"Retraining": .45, "Procedure change": .22, "Process or design change": .08}
 kinds = ["Retraining"] * 24 + ["Procedure change"] * 16 + ["Process or design change"] * 14
-rng.shuffle(kinds)
+rc.shuffle(kinds)
 for i, k in enumerate(kinds):
-    o = pd.Timestamp("2023-10-05") + pd.Timedelta(days=int(i * 19.5 + rng.integers(0, 12)))
-    due = o + pd.Timedelta(days=90); cl = o + pd.Timedelta(days=int(rng.integers(45, 89)))
+    o = pd.Timestamp("2023-10-05") + pd.Timedelta(days=int(i * 19.5 + rc.integers(0, 12)))
+    due = o + pd.Timedelta(days=90); cl = o + pd.Timedelta(days=int(rc.integers(45, 89)))
     if i in (12, 37): cl = due + pd.Timedelta(days=14)
     if cl > END: cl = pd.NaT
     ev = pd.notna(cl) and cl + pd.DateOffset(months=6) <= END   # full 6-month follow-up needed
-    capa.append([f"CAPA-{i+1:02d}", o, due, cl, k, ("Yes" if rng.random() < P[k] else "No") if ev else "Not yet assessable"])
+    capa.append([f"CAPA-{i+1:02d}", o, due, cl, k, ("Yes" if rc.random() < P[k] else "No") if ev else "Not yet assessable"])
 capa = pd.DataFrame(capa, columns=["capa_id", "opened_date", "due_date", "closed_date", "main_action", "same_problem_within_6_months"])
 capa["closed_on_time"] = np.where(capa.closed_date.isna(), "Open", np.where(capa.closed_date <= capa.due_date, "Yes", "No"))
 
@@ -63,9 +64,9 @@ c1 = pd.DataFrame({"units_sold": units, "complaints": n}); c1["rate_per_1000"] =
 c1["complaints_index"] = (100 * c1.complaints / c1.complaints.iloc[0]).round(1); c1["units_index"] = (100 * c1.units_sold / c1.units_sold.iloc[0]).round(1)
 c1 = c1.reset_index()
 c2 = (comp.groupby(["quarter", "category"]).size().unstack(fill_value=0).div(units, axis=0) * 1000).round(3).reset_index().melt("quarter", var_name="category", value_name="rate_per_1000")
-new = sales[sales.month >= CHANGE].groupby("connector_supplier").units_sold.sum()
-lk = comp[(comp.category == "Connector leak") & (comp.aware_date >= CHANGE.to_timestamp())].groupby("connector_supplier").size()
-c2b = pd.DataFrame({"units_sold": new, "connector_leaks": lk}); c2b["rate_per_1000"] = (1000 * c2b.connector_leaks / c2b.units_sold).round(3)
+new = sales[sales.month >= CHANGE].groupby("pouch_supplier").units_sold.sum()
+lk = comp[(comp.category == "Weak pouch seal") & (comp.aware_date >= CHANGE.to_timestamp())].groupby("pouch_supplier").size()
+c2b = pd.DataFrame({"units_sold": new, "weak_seals": lk}); c2b["rate_per_1000"] = (1000 * c2b.weak_seals / c2b.units_sold).round(3)
 test = binomtest(int(lk["Supplier B"]), int(lk.sum()), new["Supplier B"] / new.sum())   # exact comparison of two Poisson rates
 c2b["p_value_vs_equal_rates"] = test.pvalue; c2b = c2b.reset_index()
 a = capa[capa.same_problem_within_6_months != "Not yet assessable"]
@@ -76,9 +77,9 @@ rn = np.random.default_rng(11)                         # own seed, so the other 
 quarters = pd.period_range("2023Q4", "2026Q3", freq="Q")
 line = lambda a, b: np.linspace(a, b, 12)
 late = lambda early, last: np.concatenate([np.linspace(*early, 9), last])   # changes with the second supplier
-DEPT = {"Production": (line(36, 21), line(40, 25), line(450, 420)), "Quality lab": (line(13, 9), line(29, 22), line(320, 300)),
-        "Warehouse": (line(10, 7), line(18, 13), line(250, 260)), "Design": (line(5, 5), line(54, 45), line(900, 850)),
-        "Purchasing": (late((6, 7), [11, 13, 14]), late((30, 33), [50, 59, 64]), late((650, 720), [2300, 3000, 3300]))}
+DEPT = {"Production": (line(34, 31), line(38, 28), line(450, 450)), "Quality lab": (line(11, 10), line(29, 24), line(320, 320)),
+        "Warehouse": (line(9, 8), line(18, 14), line(250, 260)), "Design": (line(5, 5), line(76, 72), line(900, 900)),
+        "Purchasing": (late((6, 6), [8, 9, 10]), late((30, 32), [38, 43, 46]), late((650, 680), [900, 1000, 1050]))}
 nc = []
 for i, qr in enumerate(quarters):
     made = 60 + 4 * i                                  # batches made in the quarter
@@ -86,12 +87,17 @@ for i, qr in enumerate(quarters):
         for _ in range(rn.poisson(rate[i] * made / 100)):
             nc.append([qr.start_time.normalize() + pd.Timedelta(days=int(rn.integers(0, 90))), d, max(2, int(rn.normal(days[i], days[i] * .18))),
                        int(cost[i] * rn.lognormal(0, .35)), qr, made])
+have, rz = {(x[1], x[4]) for x in nc}, np.random.default_rng(13)
+for i, qr in enumerate(quarters):                      # every department keeps at least one record per quarter, so no bubble disappears
+    for d, (rate, days, cost) in DEPT.items():
+        if (d, qr) not in have:
+            nc.append([qr.start_time.normalize() + pd.Timedelta(days=int(rz.integers(0, 90))), d, int(days[i]), int(cost[i]), qr, 60 + 4 * i])
 nc = pd.DataFrame(nc, columns=["opened_date", "department", "days_to_close", "cost_eur", "quarter", "batches_made"]).sort_values("opened_date", kind="stable").reset_index(drop=True)
 nc.insert(0, "nc_id", [f"NC-{i:04d}" for i in range(1, len(nc) + 1)])
 PROC = {"Production": (["Moulding", "Assembly", "Packing"], [.35, .45, .20]), "Quality lab": (["Incoming inspection", "Release testing"], [.55, .45]),
-        "Warehouse": (["Storage", "Shipping"], [.4, .6]), "Design": (["Design changes"], [1]), "Purchasing": (["Connector supply", "Tubing supply"], [.4, .6])}
+        "Warehouse": (["Storage", "Shipping"], [.4, .6]), "Design": (["Design changes"], [1]), "Purchasing": (["Pouch supply", "Raw material supply"], [.6, .4])}
 rp = np.random.default_rng(12)
-nc["process"] = [rp.choice(PROC[d][0], p=[.85, .15] if d == "Purchasing" and q_ >= pd.Period("2026Q1") else PROC[d][1]) for d, q_ in zip(nc.department, nc.quarter)]
+nc["process"] = [rp.choice(PROC[d][0], p=[.75, .25] if d == "Purchasing" and q_ >= pd.Period("2026Q1") else PROC[d][1]) for d, q_ in zip(nc.department, nc.quarter)]
 c0 = nc.groupby(["quarter", "department"]).agg(nc_count=("nc_id", "size"), batches_made=("batches_made", "first"),
     median_days_to_close=("days_to_close", "median"), total_cost_eur=("cost_eur", "sum")).reset_index()
 c0.insert(4, "nc_per_100_batches", (100 * c0.nc_count / c0.batches_made).round(1))
@@ -112,7 +118,7 @@ rank = rank.sort_values("extra_cost_eur", ascending=False).reset_index(drop=True
 notes = pd.DataFrame([["extra_cost_eur", "Cost Jan-Sep 2026 minus the cost of Jan-Sep 2025 scaled to the batches made in 2026"], ["data", "SYNTHETIC. Invented company, product, suppliers and records"], ["period", "Oct 2023 to Sep 2026"],
     ["max_days", "15 days, MDR 2017/745 Art. 87(3), counted from awareness. All 12 cases are simulated as this type"],
     ["came back", "Same problem recorded again within 6 months of closure. Only CAPAs with 6 full months of follow-up are counted"],
-    ["p_value", "Exact test of equal leak rates for both suppliers, Jan to Sep 2026"]], columns=["item", "note"])
+    ["p_value", "Exact test of equal weak-seal rates for both suppliers, Jan to Sep 2026"]], columns=["item", "note"])
 
 if __name__ == "__main__":
     S = dict(kpis=kpi, chart0_bubbles=c0, ranking=rank, chart1_growth=c1, chart2_types=c2, chart2_supplier=c2b, chart3_capa=c3, chart4_clock=ser, complaints=comp, sales=sales, capa=capa, nonconformities=nc, notes=notes)
